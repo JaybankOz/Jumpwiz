@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Wizard — Cross-Chain Agent</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #0a0a0f;
+      color: #e2e2e8;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid #1e1e2e;
+      background: #0d0d18;
+      flex-shrink: 0;
+    }
+
+    /* Toast notification */
+    #toast {
+      position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(10px);
+      background: #1e1e2e; color: #e2e2e8; font-size: 13px;
+      padding: 10px 18px; border-radius: 10px; border: 1px solid #2a2a3e;
+      opacity: 0; pointer-events: none; z-index: 999;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Strategy execution card */
+    .strategy-card {
+      margin-top: 10px; background: #0d0d1a; border: 1px solid #2a2a45;
+      border-radius: 12px; padding: 14px; font-size: 13px;
+    }
+    .strategy-goal {
+      font-size: 12px; color: #a78bfa; text-transform: uppercase;
+      letter-spacing: 0.05em; margin-bottom: 10px; font-weight: 600;
+    }
+    .strategy-step {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 8px 0; border-bottom: 1px solid #1a1a2e;
+    }
+    .strategy-step:last-of-type { border-bottom: none; }
+    .step-icon {
+      width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; margin-top: 1px;
+      background: #1e1e35; color: #6b6b85;
+    }
+    .step-icon.done { background: #14532d; color: #22c55e; }
+    .step-icon.active { background: #1e3a5f; color: #60a5fa; animation: pulse 1.2s infinite; }
+    .step-icon.failed { background: #450a0a; color: #ef4444; }
+    .step-label { flex: 1; color: #c0c0e0; line-height: 1.4; }
+    .step-status { font-size: 11px; color: #6b6b85; margin-top: 2px; }
+    .strategy-actions { margin-top: 12px; display: flex; gap: 8px; }
+
+    /* Pending tx indicator */
+    .tx-pending {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 8px; font-size: 12px; color: #a78bfa;
+    }
+    .tx-pending-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #a78bfa;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    /* Quote expiry countdown */
+    .quote-expiry { font-size: 11px; color: #6b6b85; margin-top: 4px; }
+    .quote-expiry.urgent { color: #ef4444; }
+
+    /* Mobile */
+    @media (max-width: 600px) {
+      header { padding: 10px 12px; gap: 8px; z-index: 60; position: relative; }
+      #new-chat-btn { display: none; }
+      .agent-info p { display: none; }
+      #app { position: relative; }
+      #sidebar {
+        position: absolute; z-index: 50;
+        width: 200px; top: 0; left: 0; height: 100%;
+      }
+      #sidebar.collapsed { width: 0; opacity: 0; pointer-events: none; }
+      #main { width: 100%; }
+      #messages { padding: 12px; }
+      .msg { max-width: 92%; }
+      .notice { display: none; }
+      #input-area {
+        padding: 10px 12px 14px;
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+      }
+    }
+
+    .avatar {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; flex-shrink: 0;
+    }
+
+    .agent-info { flex: 1; }
+    .agent-info h1 { font-size: 15px; font-weight: 600; color: #f1f1f5; }
+    .agent-info p { font-size: 12px; color: #6b6b85; }
+
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #22c55e; display: inline-block; margin-right: 5px;
+    }
+
+    #new-chat-btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid #2a2a45;
+      background: transparent;
+      color: #6b6b85;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+      display: flex; align-items: center; gap: 5px;
+    }
+    #new-chat-btn:hover { border-color: #3b3b60; color: #c0c0e0; }
+
+    #wallet-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid #2a2a45;
+      background: #13131f;
+      color: #a0a0c0;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    #wallet-btn:hover { border-color: #7c3aed; color: #e2e2e8; }
+    #wallet-btn.connected { border-color: #22c55e; color: #22c55e; }
+    #wallet-btn.verified { border-color: #7c3aed; color: #a78bfa; }
+    .verified-badge { font-size: 10px; color: #a78bfa; margin-left: 4px; }
+
+    #messages {
+      flex: 1; overflow-y: auto; padding: 24px;
+      display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth;
+    }
+    #messages::-webkit-scrollbar { width: 4px; }
+    #messages::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 4px; }
+
+    .msg { display: flex; gap: 10px; max-width: 78%; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+    .msg.wizard { align-self: flex-start; }
+
+    .msg-avatar {
+      width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .msg.wizard .msg-avatar { background: linear-gradient(135deg, #7c3aed, #2563eb); }
+    .msg.user .msg-avatar { background: #1e1e2e; }
+
+    .bubble { padding: 11px 15px; border-radius: 14px; font-size: 14px; line-height: 1.55; }
+    .msg.wizard .bubble {
+      background: #13131f; border: 1px solid #1e1e35;
+      color: #d4d4e8; border-radius: 4px 14px 14px 14px;
+    }
+    .msg.user .bubble { background: #2563eb; color: #fff; border-radius: 14px 4px 14px 14px; }
+
+    /* TX card */
+    .tx-card {
+      background: #0d0d18;
+      border: 1px solid #1e1e35;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .tx-card .tx-label { color: #6b6b85; margin-bottom: 6px; font-size: 12px; }
+    .tx-card .tx-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .tx-card .tx-val { color: #c0c0e0; font-family: monospace; }
+    .tx-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .tx-confirm {
+      flex: 1; padding: 8px; border-radius: 8px; border: none;
+      background: #2563eb; color: #fff; font-size: 13px; cursor: pointer;
+      transition: background 0.15s;
+    }
+    .tx-confirm:hover { background: #1d4fd8; }
+    .tx-confirm:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tx-cancel {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid #2a2a45;
+      background: transparent; color: #6b6b85; font-size: 13px; cursor: pointer;
+    }
+    .tx-cancel:hover { color: #e2e2e8; }
+
+    .tx-hash {
+      margin-top: 8px; font-size: 12px; color: #22c55e;
+      word-break: break-all; font-family: monospace;
+    }
+    .tx-hash a { color: #22c55e; text-decoration: none; }
+    .tx-hash a:hover { text-decoration: underline; }
+
+    .tx-error { margin-top: 8px; font-size: 12px; color: #ef4444; }
+
+    /* Slippage selector */
+    .slippage-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+    .slippage-label { font-size: 12px; color: #6b6b85; }
+    .slippage-options { display: flex; gap: 4px; }
+    .slippage-opt {
+      padding: 3px 8px; border-radius: 5px; font-size: 11px;
+      border: 1px solid #2a2a45; background: transparent; color: #6b6b85;
+      cursor: pointer; transition: all 0.1s;
+    }
+    .slippage-opt:hover { border-color: #2563eb; color: #c0c0e0; }
+    .slippage-opt.active { border-color: #2563eb; background: #1a2a4a; color: #60a5fa; }
+
+    /* Sign card */
+    .sign-card {
+      background: #0d0d18; border: 1px solid #1e1e35;
+      border-radius: 10px; padding: 12px 14px; margin-top: 10px; font-size: 13px;
+    }
+    .sign-msg-preview {
+      background: #1a1a2e; border-radius: 6px; padding: 8px 10px;
+      font-family: monospace; font-size: 12px; color: #a0a0c0;
+      margin: 6px 0 10px; word-break: break-all;
+    }
+
+    .typing .bubble { display: flex; gap: 5px; align-items: center; padding: 14px 16px; }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #6b6b85; animation: blink 1.2s infinite;
+    }
+    .dot:nth-child(2) { animation-delay: 0.2s; }
+    .dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1); }
+    }
+
+    #input-area {
+      padding: 16px 24px 20px; border-top: 1px solid #1e1e2e;
+      background: #0d0d18; display: flex; gap: 10px; align-items: flex-end;
+    }
+    #user-input {
+      flex: 1; background: #13131f; border: 1px solid #1e1e35;
+      border-radius: 10px; padding: 11px 14px; color: #e2e2e8;
+      font-size: 14px; resize: none; outline: none; font-family: inherit;
+      line-height: 1.5; max-height: 140px; overflow-y: auto; transition: border-color 0.15s;
+    }
+    #user-input:focus { border-color: #3b3b60; }
+    #user-input::placeholder { color: #44445a; }
+
+    #send-btn {
+      width: 40px; height: 40px; border-radius: 10px; background: #2563eb;
+      border: none; cursor: pointer; display: flex; align-items: center;
+      justify-content: center; flex-shrink: 0; transition: background 0.15s, opacity 0.15s;
+    }
+    #send-btn:hover { background: #1d4fd8; }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #send-btn svg { width: 18px; height: 18px; fill: #fff; }
+
+    .suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .suggestion {
+      background: #13131f; border: 1px solid #1e1e35; border-radius: 20px;
+      padding: 6px 13px; font-size: 12px; color: #7878a0; cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .suggestion:hover { border-color: #2563eb; color: #c0c0e0; }
+
+    .intro {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; flex: 1; text-align: center; gap: 12px; padding: 40px 24px;
+    }
+    .intro .big-avatar {
+      width: 64px; height: 64px; border-radius: 50%;
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px; margin-bottom: 4px;
+    }
+    .intro h2 { font-size: 20px; font-weight: 600; color: #f1f1f5; }
+    .intro p { font-size: 14px; color: #6b6b85; max-width: 320px; line-height: 1.6; }
+
+
+    /* Wallet dropdown / portfolio */
+    .wallet-wrapper { position: relative; }
+    .wallet-dropdown {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      background: #13131f;
+      border: 1px solid #2a2a45;
+      border-radius: 10px;
+      width: 300px;
+      z-index: 100;
+      overflow: hidden;
+      max-height: 480px;
+      overflow-y: auto;
+    }
+    .wallet-dropdown::-webkit-scrollbar { width: 3px; }
+    .wallet-dropdown::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 3px; }
+    .wallet-dropdown.open { display: block; }
+    .wallet-dropdown-item {
+      padding: 11px 16px;
+      font-size: 13px;
+      color: #a0a0c0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.1s;
+    }
+    .wallet-dropdown-item:hover { background: #1e1e35; color: #e2e2e8; }
+    .wallet-dropdown-item.danger { color: #ef4444; }
+    .wallet-dropdown-item.danger:hover { background: #2a1020; color: #ef4444; }
+    .wallet-dropdown-divider { border-top: 1px solid #1e1e35; margin: 4px 0; }
+    .wallet-info-row { padding: 10px 16px 6px; font-size: 11px; color: #6b6b85; }
+    .chain-option {
+      padding: 8px 16px 8px 32px;
+      font-size: 13px;
+      color: #a0a0c0;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .chain-option:hover { background: #1e1e35; color: #e2e2e8; }
+    .chain-option.active { color: #22c55e; }
+
+    /* Portfolio */
+    .portfolio-header {
+      padding: 12px 16px 8px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .portfolio-address { font-size: 12px; color: #6b6b85; font-family: monospace; }
+    .portfolio-total { font-size: 16px; color: #f1f1f5; font-weight: 700; }
+    .portfolio-token {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 16px; cursor: default;
+      transition: background 0.1s;
+    }
+    .portfolio-token:hover { background: #1a1a2e; }
+    .portfolio-token-icon {
+      width: 32px; height: 32px; border-radius: 50%;
+      background: #2a2a3e; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; color: #a0a0c0; overflow: hidden; position: relative;
+    }
+    .portfolio-token-icon img { width: 32px; height: 32px; border-radius: 50%; }
+    .portfolio-token-info { flex: 1; min-width: 0; }
+    .portfolio-token-symbol { font-size: 13px; color: #e2e2e8; font-weight: 600; }
+    .portfolio-token-chain { font-size: 11px; color: #44445a; }
+    .portfolio-token-right { text-align: right; flex-shrink: 0; }
+    .portfolio-token-usd { font-size: 13px; color: #e2e2e8; font-weight: 500; }
+    .portfolio-token-bal { font-size: 11px; color: #6b6b85; font-family: monospace; }
+    .portfolio-loading { padding: 16px; text-align: center; font-size: 12px; color: #44445a; }
+    .portfolio-empty { padding: 10px 16px; font-size: 12px; color: #44445a; }
+
+    .notice {
+      font-size: 12px; color: #44445a; text-align: center; padding: 6px 24px;
+      background: #0d0d18;
+    }
+
+    /* Chat history sidebar */
+    #app { display: flex; flex: 1; overflow: hidden; }
+    #sidebar {
+      width: 210px; background: #080810; border-right: 1px solid #1e1e2e;
+      display: flex; flex-direction: column; flex-shrink: 0;
+      transition: width 0.2s ease, opacity 0.2s ease;
+    }
+    #sidebar.collapsed { width: 0; opacity: 0; pointer-events: none; border-right: none; }
+    #sidebar-toggle {
+      background: transparent; border: none; color: #6b6b85;
+      cursor: pointer; font-size: 16px; padding: 4px 6px; line-height: 1;
+      flex-shrink: 0; transition: color 0.1s;
+    }
+    #sidebar-toggle:hover { color: #c0c0e0; }
+    .sidebar-header {
+      padding: 10px 12px 8px; font-size: 10px; color: #44445a;
+      text-transform: uppercase; letter-spacing: 0.06em;
+      border-bottom: 1px solid #1e1e2e; flex-shrink: 0;
+    }
+    #chat-list { flex: 1; overflow-y: auto; padding: 6px 0; }
+    #chat-list::-webkit-scrollbar { width: 3px; }
+    #chat-list::-webkit-scrollbar-thumb { background: #1e1e2e; border-radius: 3px; }
+    .chat-item {
+      padding: 8px 12px; font-size: 12px; color: #6b6b85; cursor: pointer;
+      transition: background 0.1s; border-radius: 6px; margin: 1px 6px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .chat-item:hover { background: #13131f; color: #c0c0e0; }
+    .chat-item.active { background: #13131f; color: #e2e2e8; }
+    .chat-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .chat-item-del {
+      opacity: 0; font-size: 14px; color: #2a2a3e; flex-shrink: 0;
+      transition: opacity 0.1s, color 0.1s; line-height: 1;
+    }
+    .chat-item:hover .chat-item-del { opacity: 1; }
+    .chat-item-del:hover { color: #ef4444 !important; }
+    #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  </style>
+</head>
+<body>
+
+<div id="toast"></div>
+
+<header>
+  <button id="sidebar-toggle" onclick="toggleSidebar()" title="Toggle history">☰</button>
+  <div class="avatar" onclick="newChat()" style="cursor:pointer" title="Home">🧙</div>
+  <div class="agent-info">
+    <h1>Wizard</h1>
+    <p><span class="status-dot"></span>Cross-chain agent · Powered by LiFi</p>
+  </div>
+  <button id="new-chat-btn" onclick="newChat()">+ New chat</button>
+  <div class="wallet-wrapper" id="wallet-wrapper">
+    <button id="wallet-btn" onclick="handleWalletClick()">Connect Wallet</button>
+    <div class="wallet-dropdown" id="wallet-dropdown">
+      <!-- Portfolio view when connected -->
+      <div id="portfolio-view">
+        <div class="portfolio-header">
+          <span class="portfolio-address" id="portfolio-address"></span>
+          <span class="portfolio-total" id="portfolio-total"></span>
+        </div>
+        <div id="portfolio-tokens"><div class="portfolio-loading">Loading tokens...</div></div>
+        <div class="wallet-dropdown-divider"></div>
+        <div class="wallet-info-row" style="padding-bottom:4px">Switch chain</div>
+        <div class="chain-option" onclick="switchChain('0x1')" data-chain="0x1">Ethereum</div>
+        <div class="chain-option" onclick="switchChain('0xa4b1')" data-chain="0xa4b1">Arbitrum</div>
+        <div class="chain-option" onclick="switchChain('0xa')" data-chain="0xa">Optimism</div>
+        <div class="chain-option" onclick="switchChain('0x2105')" data-chain="0x2105">Base</div>
+        <div class="chain-option" onclick="switchChain('0x89')" data-chain="0x89">Polygon</div>
+        <div class="chain-option" onclick="switchChain('0x38')" data-chain="0x38">BNB Chain</div>
+        <div class="chain-option" onclick="switchChain('0xa86a')" data-chain="0xa86a">Avalanche</div>
+        <div class="wallet-dropdown-divider"></div>
+        <div class="wallet-dropdown-item danger" onclick="disconnectWallet()">⏻ Disconnect</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div id="app">
+  <!-- Chat history sidebar -->
+  <div id="sidebar">
+    <div class="sidebar-header" style="display:flex;justify-content:space-between;align-items:center">
+      <span>History</span>
+      <span onclick="newChat()" style="cursor:pointer;color:#6b6b85;font-size:14px" title="Home">⌂</span>
+    </div>
+    <div id="chat-list"></div>
+  </div>
+
+  <!-- Main chat area -->
+  <div id="main">
+    <div id="messages">
+      <div class="intro" id="intro">
+        <div class="big-avatar">🧙</div>
+        <h2>Hi Jumper</h2>
+        <p>Where do you want to move capital to today?</p>
+        <div class="suggestions">
+          <span class="suggestion" onclick="sendSuggestion(this)">Bridge ETH to Arbitrum</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Swap USDC to ETH on Base</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Bridge USDC from Optimism to Arbitrum</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Move all my ETH to Base</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="notice">Transactions require MetaMask or compatible injected wallet</div>
+
+    <div id="input-area">
+      <textarea id="user-input" rows="1" placeholder="Ask Wizard anything..."></textarea>
+      <button id="send-btn" onclick="sendMessage()">
+        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ─── Wallet state ───────────────────────────────────────────────
+  let walletAddress = null;
+  let chainId = null;
+  let ethBalance = null;
+  let walletVerified = false;
+  let ensName = null;
+
+  const CHAIN_NAMES = {
+    '0x1': 'Ethereum', '0xa': 'Optimism', '0x89': 'Polygon',
+    '0xa4b1': 'Arbitrum', '0x2105': 'Base', '0x38': 'BNB Chain',
+    '0xa86a': 'Avalanche'
+  };
+
+  const EXPLORERS = {
+    '0x1': 'https://etherscan.io/tx/',
+    '0xa': 'https://optimistic.etherscan.io/tx/',
+    '0x89': 'https://polygonscan.com/tx/',
+    '0xa4b1': 'https://arbiscan.io/tx/',
+    '0x2105': 'https://basescan.org/tx/',
+    '0x38': 'https://bscscan.com/tx/',
+    '0xa86a': 'https://snowtrace.io/tx/'
+  };
+
+  function shortAddr(addr) {
+    return addr.slice(0, 6) + '...' + addr.slice(-4);
+  }
+
+  // ENS reverse lookup via Reverse Records contract — no library needed
+  async function resolveENS(address) {
+    try {
+      const contract = '0x3671aE578E63FdF66ad4F3E12CC0c0d71Ac7510C';
+      const selector = '0x55ea6c47'; // getNames(address[])
+      const addr = address.slice(2).toLowerCase();
+      const data = selector +
+        '0000000000000000000000000000000000000000000000000000000000000020' +
+        '0000000000000000000000000000000000000000000000000000000000000001' +
+        '000000000000000000000000' + addr;
+
+      let result = null;
+      for (const rpc of ['https://cloudflare-eth.com', 'https://eth.llamarpc.com']) {
+        try {
+          const res = await fetch(rpc, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_call', params: [{ to: contract, data }, 'latest'], id: 1 })
+          });
+          const json = await res.json();
+          if (json.result && json.result !== '0x') { result = json.result; break; }
+        } catch { /* try next */ }
+      }
+      if (!result) return null;
+
+      // Decode ABI string[] response
+      // [0]:   outer offset (32 bytes)
+      // [64]:  array length (32 bytes)
+      // [128]: offset to string[0] (32 bytes)
+      // [192]: string length (32 bytes)
+      // [256]: string bytes
+      const raw = result.slice(2);
+      const strLen = parseInt(raw.slice(192, 256), 16);
+      if (!strLen) return null;
+      const strHex = raw.slice(256, 256 + strLen * 2);
+      const name = strHex.match(/.{2}/g).map(b => String.fromCharCode(parseInt(b, 16))).join('');
+      return name.endsWith('.eth') ? name : null;
+    } catch {
+      return null;
+    }
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+  }
+
+  function handleWalletClick() {
+    if (walletAddress) {
+      toggleDropdown();
+    } else {
+      connectWallet();
+    }
+  }
+
+  function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.toggle('collapsed');
+  }
+
+  // On mobile, start with sidebar collapsed
+  if (window.innerWidth <= 600) {
+    document.getElementById('sidebar').classList.add('collapsed');
+  }
+
+  function toggleDropdown() {
+    const dd = document.getElementById('wallet-dropdown');
+    const isOpen = dd.classList.contains('open');
+    dd.classList.toggle('open');
+    // update active chain
+    document.querySelectorAll('.chain-option').forEach(el => {
+      el.classList.toggle('active', el.dataset.chain === chainId);
+    });
+    // update address display
+    document.getElementById('portfolio-address').textContent = shortAddr(walletAddress);
+    // load portfolio when opening
+    if (!isOpen) loadPortfolio();
+  }
+
+  // Close dropdown when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!document.getElementById('wallet-wrapper')?.contains(e.target)) {
+      document.getElementById('wallet-dropdown')?.classList.remove('open');
+    }
+  });
+
+  async function connectWallet() {
+    if (!window.ethereum) {
+      showToast('No wallet detected. Install MetaMask.');
+      return;
+    }
+    try {
+      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      walletAddress = accounts[0];
+      chainId = await window.ethereum.request({ method: 'eth_chainId' });
+      updateWalletBtn();
+      await fetchWalletContext();
+      loadPortfolio();
+      registerWalletListeners();
+      await signInWithEthereum();
+      // ENS lookup — non-blocking, updates button when done
+      resolveENS(walletAddress).then(name => {
+        ensName = name;
+        updateWalletBtn();
+      });
+    } catch (e) {
+      showToast('Wallet connection rejected.');
+    }
+  }
+
+  async function signInWithEthereum() {
+    if (!walletAddress) return;
+    // Check if already verified this session
+    const stored = localStorage.getItem('wizard_verified');
+    if (stored === walletAddress.toLowerCase()) {
+      walletVerified = true;
+      updateWalletBtn();
+      return;
+    }
+    try {
+      const timestamp = new Date().toISOString();
+      const message = `Wizard wants to verify you own this wallet.\n\nWallet: ${walletAddress}\nTimestamp: ${timestamp}`;
+      await window.ethereum.request({
+        method: 'personal_sign',
+        params: [message, walletAddress]
+      });
+      walletVerified = true;
+      localStorage.setItem('wizard_verified', walletAddress.toLowerCase());
+      updateWalletBtn();
+    } catch {
+      // User rejected — still connected, just not verified
+      walletVerified = false;
+    }
+  }
+
+  let listenersRegistered = false;
+  function registerWalletListeners() {
+    if (listenersRegistered) return;
+    listenersRegistered = true;
+    window.ethereum.on('accountsChanged', async (accs) => {
+      walletAddress = accs[0] || null;
+      ethBalance = null;
+      walletVerified = false;
+      ensName = null;
+      updateWalletBtn();
+      if (walletAddress) {
+        await fetchWalletContext();
+        loadPortfolio();
+        await signInWithEthereum();
+        resolveENS(walletAddress).then(name => { ensName = name; updateWalletBtn(); });
+      }
+    });
+    window.ethereum.on('chainChanged', async (id) => {
+      chainId = id;
+      ethBalance = allBalances[chainId]?.balance ?? null;
+      updateWalletBtn();
+      await fetchWalletContext();
+      loadPortfolio();
+    });
+  }
+
+  function disconnectWallet() {
+    walletAddress = null;
+    chainId = null;
+    ethBalance = null;
+    walletVerified = false;
+    ensName = null;
+    updateWalletBtn();
+    document.getElementById('wallet-dropdown').classList.remove('open');
+  }
+
+  async function switchChain(targetChainId) {
+    if (!walletAddress) return;
+    document.getElementById('wallet-dropdown').classList.remove('open');
+    try {
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: targetChainId }]
+      });
+      // chainChanged event will fire and refresh balance automatically
+    } catch (e) {
+      if (e.code === 4902) {
+        showToast(`Chain not in wallet. Add it manually in MetaMask.`);
+      } else if (e.code !== 4001) {
+        showToast('Chain switch failed.');
+      }
+    }
+  }
+
+  function updateWalletBtn() {
+    const btn = document.getElementById('wallet-btn');
+    if (walletAddress) {
+      const chain = CHAIN_NAMES[chainId] || `Chain ${parseInt(chainId, 16)}`;
+      const badge = walletVerified ? ' ✓' : '';
+      const display = ensName || shortAddr(walletAddress);
+      btn.textContent = `${display} · ${chain}${badge}`;
+      btn.classList.remove('connected');
+      btn.classList.toggle('verified', walletVerified);
+      if (!walletVerified) btn.classList.add('connected');
+    } else {
+      btn.textContent = 'Connect Wallet';
+      btn.classList.remove('connected', 'verified');
+    }
+  }
+
+
+  const CHAIN_RPCS = {
+    '0x1':    { rpc: 'https://cloudflare-eth.com',               fallback: 'https://eth.llamarpc.com',              name: 'Ethereum',  symbol: 'ETH'  },
+    '0xa':    { rpc: 'https://mainnet.optimism.io',              fallback: 'https://optimism.llamarpc.com',         name: 'Optimism',  symbol: 'ETH'  },
+    '0x89':   { rpc: 'https://polygon-rpc.com',                  fallback: 'https://polygon.llamarpc.com',          name: 'Polygon',   symbol: 'MATIC'},
+    '0xa4b1': { rpc: 'https://arb1.arbitrum.io/rpc',             fallback: 'https://arbitrum.llamarpc.com',         name: 'Arbitrum',  symbol: 'ETH'  },
+    '0x2105': { rpc: 'https://mainnet.base.org',                 fallback: 'https://base.llamarpc.com',             name: 'Base',      symbol: 'ETH'  },
+    '0x38':   { rpc: 'https://bsc-dataseed.binance.org',         fallback: 'https://bsc.llamarpc.com',              name: 'BNB Chain', symbol: 'BNB'  },
+    '0xa86a': { rpc: 'https://api.avax.network/ext/bc/C/rpc',   fallback: 'https://avalanche.llamarpc.com/ext/bc/C/rpc', name: 'Avalanche', symbol: 'AVAX' }
+  };
+
+  let allBalances = {}; // { chainHex: { balance, symbol, name } }
+  let portfolioCache = {}; // { chainId: [tokens] }
+
+  async function rpcCall(chainHex, body) {
+    const chain = CHAIN_RPCS[chainHex];
+    if (!chain) return null;
+    for (const rpc of [chain.rpc, chain.fallback].filter(Boolean)) {
+      try {
+        const res = await fetch(rpc, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (data.result !== undefined) return data;
+      } catch { /* try fallback */ }
+    }
+    return null;
+  }
+
+  async function fetchBalanceOnChain(chainHex, address) {
+    const data = await rpcCall(chainHex, { jsonrpc: '2.0', method: 'eth_getBalance', params: [address, 'latest'], id: 1 });
+    if (!data?.result) return null;
+    return parseFloat((parseInt(data.result, 16) / 1e18).toFixed(6));
+  }
+
+  async function fetchWalletContext() {
+    if (!walletAddress) return;
+    // Fetch all chain native balances in parallel
+    const entries = Object.entries(CHAIN_RPCS);
+    const results = await Promise.all(entries.map(([hex]) => fetchBalanceOnChain(hex, walletAddress)));
+    allBalances = {};
+    entries.forEach(([hex, info], i) => {
+      allBalances[hex] = { balance: results[i], symbol: info.symbol, name: info.name };
+    });
+    ethBalance = allBalances[chainId]?.balance ?? null;
+    portfolioCache = {}; // invalidate cache on wallet/chain change
+  }
+
+  async function loadPortfolio() {
+    const el = document.getElementById('portfolio-tokens');
+    const totalEl = document.getElementById('portfolio-total');
+    if (!walletAddress) return;
+
+    el.innerHTML = '<div class="portfolio-loading">Loading portfolio...</div>';
+    totalEl.textContent = '';
+
+    // Curated top tokens per chain — avoids fetching thousands of tokens
+    const NATIVE = '0x0000000000000000000000000000000000000000';
+    const TOP_TOKENS = {
+      '0x1':    [ // Ethereum
+        { address: NATIVE, symbol: 'ETH', decimals: 18 },
+        { address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol: 'USDC', decimals: 6 },
+        { address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', symbol: 'USDT', decimals: 6 },
+        { address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', symbol: 'DAI', decimals: 18 },
+        { address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', symbol: 'WBTC', decimals: 8 },
+        { address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', symbol: 'WETH', decimals: 18 },
+      ],
+      '0xa':    [ // Optimism
+        { address: NATIVE, symbol: 'ETH', decimals: 18 },
+        { address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', symbol: 'USDC', decimals: 6 },
+        { address: '0x7F5c764cBc14f9669B88837ca1490cCa17c31607', symbol: 'USDC.e', decimals: 6 },
+        { address: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58', symbol: 'USDT', decimals: 6 },
+        { address: '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1', symbol: 'DAI', decimals: 18 },
+        { address: '0x4200000000000000000000000000000000000006', symbol: 'WETH', decimals: 18 },
+        { address: '0x4200000000000000000000000000000000000042', symbol: 'OP', decimals: 18 },
+        { address: '0x350a791Bfc2C21F9Ed5d10980Dad2e2638ffa7f6', symbol: 'LINK', decimals: 18 },
+        { address: '0x68f180fcCe6836688e9084f035309E29Bf0A2095', symbol: 'WBTC', decimals: 8 },
+      ],
+      '0x89':   [ // Polygon
+        { address: NATIVE, symbol: 'MATIC', decimals: 18 },
+        { address: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', symbol: 'USDC', decimals: 6 },
+        { address: '0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174', symbol: 'USDC.e', decimals: 6 },
+        { address: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', symbol: 'USDT', decimals: 6 },
+        { address: '0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063', symbol: 'DAI', decimals: 18 },
+        { address: '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619', symbol: 'WETH', decimals: 18 },
+        { address: '0xb0897686c545045aFc77CF20eC7A532E3120E0F1', symbol: 'LINK', decimals: 18 },
+        { address: '0xb33EaAd8d922B1083446DC23f610c2567fB5180f', symbol: 'UNI', decimals: 18 },
+        { address: '0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6', symbol: 'WBTC', decimals: 8 },
+      ],
+      '0xa4b1': [ // Arbitrum
+        { address: NATIVE, symbol: 'ETH', decimals: 18 },
+        { address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', symbol: 'USDC', decimals: 6 },
+        { address: '0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8', symbol: 'USDC.e', decimals: 6 },
+        { address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', symbol: 'USDT', decimals: 6 },
+        { address: '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1', symbol: 'DAI', decimals: 18 },
+        { address: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1', symbol: 'WETH', decimals: 18 },
+        { address: '0x912CE59144191C1204E64559FE8253a0e49E6548', symbol: 'ARB', decimals: 18 },
+        { address: '0xf97f4df75117a78c1A5a0DBb814Af92458539FB4', symbol: 'LINK', decimals: 18 },
+        { address: '0xFa7F8980b0f1E64A2062791cc3b0871572f1F7f0', symbol: 'UNI', decimals: 18 },
+        { address: '0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f', symbol: 'WBTC', decimals: 8 },
+      ],
+      '0x2105': [ // Base
+        { address: NATIVE, symbol: 'ETH', decimals: 18 },
+        { address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', symbol: 'USDC', decimals: 6 },
+        { address: '0x4200000000000000000000000000000000000006', symbol: 'WETH', decimals: 18 },
+        { address: '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb', symbol: 'DAI', decimals: 18 },
+      ],
+      '0x38':   [ // BNB Chain
+        { address: NATIVE, symbol: 'BNB', decimals: 18 },
+        { address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', symbol: 'USDC', decimals: 18 },
+        { address: '0x55d398326f99059fF775485246999027B3197955', symbol: 'USDT', decimals: 18 },
+        { address: '0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3', symbol: 'DAI', decimals: 18 },
+        { address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', symbol: 'WBNB', decimals: 18 },
+      ],
+      '0xa86a': [ // Avalanche
+        { address: NATIVE, symbol: 'AVAX', decimals: 18 },
+        { address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC', decimals: 6 },
+        { address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT', decimals: 6 },
+        { address: '0xd586E7F844cEa2F87f50152665BCbc2C279D8d70', symbol: 'DAI', decimals: 18 },
+      ],
+    };
+
+    // Native token symbols for price lookup — LiFi doesn't price the zero address
+    const NATIVE_SYMBOL = { '0x1': 'ETH', '0xa': 'ETH', '0x89': 'MATIC', '0xa4b1': 'ETH', '0x2105': 'ETH', '0x38': 'BNB', '0xa86a': 'AVAX' };
+
+    // Fetch token price — use symbol for native tokens
+    async function getTokenPrice(chainDecimal, address, chainHex) {
+      try {
+        const lookup = address === NATIVE ? NATIVE_SYMBOL[chainHex] : address;
+        const res = await fetch(`https://li.quest/v1/token?chain=${chainDecimal}&token=${lookup}`);
+        const data = await res.json();
+        return parseFloat(data.priceUSD || 0);
+      } catch { return 0; }
+    }
+
+    const allFound = [];
+
+    await Promise.all(Object.entries(TOP_TOKENS).map(async ([hex, tokens]) => {
+      const rpcInfo = CHAIN_RPCS[hex];
+      const chainDecimal = parseInt(hex, 16);
+      if (!rpcInfo) return;
+
+      // Batch all balanceOf calls in one RPC request
+      const calls = tokens.map((token, idx) =>
+        token.address === NATIVE
+          ? { jsonrpc: '2.0', method: 'eth_getBalance', params: [walletAddress, 'latest'], id: idx }
+          : { jsonrpc: '2.0', method: 'eth_call', params: [{ to: token.address, data: '0x70a08231' + walletAddress.slice(2).padStart(64, '0') }, 'latest'], id: idx }
+      );
+
+      try {
+        let results = null;
+        for (const rpc of [rpcInfo.rpc, rpcInfo.fallback].filter(Boolean)) {
+          try {
+            const r = await fetch(rpc, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(calls)
+            });
+            results = await r.json();
+            break;
+          } catch { /* try fallback */ }
+        }
+        if (!results) return;
+        const arr = Array.isArray(results) ? results : [results];
+
+        await Promise.all(arr.map(async resp => {
+          const token = tokens[resp.id];
+          if (!token || !resp.result || resp.result === '0x') return;
+          const raw = parseInt(resp.result, 16);
+          if (!raw) return;
+          const balance = raw / Math.pow(10, token.decimals);
+          const price = await getTokenPrice(chainDecimal, token.address, hex);
+          const usdValue = balance * price;
+          if (usdValue >= 0.05) {
+            allFound.push({ ...token, balance, usdValue, chainName: rpcInfo.name, priceUSD: price, logoURI: null });
+          }
+        }));
+      } catch { /* skip chain */ }
+    }));
+
+    // Fetch logos in one go from LiFi tokens endpoint (just for found tokens)
+    const filtered = allFound.sort((a, b) => b.usdValue - a.usdValue);
+
+    // Cache for AI context
+    Object.keys(CHAIN_RPCS).forEach(hex => {
+      portfolioCache[hex] = filtered.filter(t => t.chainName === CHAIN_RPCS[hex].name);
+    });
+
+    const total = filtered.reduce((sum, t) => sum + t.usdValue, 0);
+    totalEl.textContent = `$${total.toFixed(2)}`;
+
+    if (!filtered.length) {
+      el.innerHTML = '<div class="portfolio-empty">No tokens worth over $1</div>';
+      return;
+    }
+
+    el.innerHTML = filtered.map(t => {
+      const usd = `$${t.usdValue.toFixed(2)}`;
+      const bal = t.balance < 0.0001 ? t.balance.toExponential(2) : t.balance.toLocaleString(undefined, { maximumFractionDigits: 6 });
+      const icon = t.symbol[0];
+      return `<div class="portfolio-token">
+        <div class="portfolio-token-icon">${icon}</div>
+        <div class="portfolio-token-info">
+          <div class="portfolio-token-symbol">${t.symbol}</div>
+          <div class="portfolio-token-chain">${t.chainName}</div>
+        </div>
+        <div class="portfolio-token-right">
+          <div class="portfolio-token-usd">${usd}</div>
+          <div class="portfolio-token-bal">${bal} ${t.symbol}</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ─── Signing ────────────────────────────────────────────────────
+  async function signMessage(message, bubbleEl) {
+    if (!walletAddress) { showToast('Connect your wallet first.'); return; }
+    try {
+      const sig = await window.ethereum.request({
+        method: 'personal_sign',
+        params: [message, walletAddress]
+      });
+      bubbleEl.innerHTML += `<div class="tx-hash">✓ Signed: ${sig.slice(0, 20)}...${sig.slice(-10)}</div>`;
+    } catch (e) {
+      bubbleEl.innerHTML += `<div class="tx-error">Signing cancelled.</div>`;
+    }
+  }
+
+  // ─── TX sending ─────────────────────────────────────────────────
+  // ─── ERC-20 Approvals ───────────────────────────────────────────
+  async function checkAllowance(tokenAddress, owner, spender, amountWei, chainHex) {
+    const data = '0xdd62ed3e' +
+      owner.slice(2).padStart(64, '0') +
+      spender.slice(2).padStart(64, '0');
+    try {
+      const res = await rpcCall(chainHex, { jsonrpc: '2.0', method: 'eth_call', params: [{ to: tokenAddress, data }, 'latest'], id: 1 });
+      const raw = res?.result;
+      const allowance = BigInt(raw && raw !== '0x' ? raw : '0x0');
+      return allowance >= BigInt(amountWei);
+    } catch { return true; }
+  }
+
+  async function requestApproval(tokenAddress, spender, amountWei, card) {
+    // approve(address spender, uint256 amount) selector = 0x095ea7b3
+    // Use max uint256 so user only approves once
+    const maxUint256 = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
+    const data = '0x095ea7b3' + spender.slice(2).padStart(64, '0') + maxUint256;
+    try {
+      const txHash = await window.ethereum.request({
+        method: 'eth_sendTransaction',
+        params: [{ from: walletAddress, to: tokenAddress, data }]
+      });
+      const statusEl = document.createElement('div');
+      statusEl.className = 'tx-hash';
+      statusEl.textContent = `✓ Approved: ${shortAddr(txHash)} — now confirm the swap.`;
+      card.appendChild(statusEl);
+      // Wait for approval to be mined before proceeding
+      await new Promise(r => setTimeout(r, 4000));
+      return true;
+    } catch (e) {
+      const errEl = document.createElement('div');
+      errEl.className = 'tx-error';
+      errEl.textContent = e.code === 4001 ? 'Approval rejected.' : `Approval failed: ${e.message}`;
+      card.appendChild(errEl);
+      return false;
+    }
+  }
+
+  async function sendTx(txParams, confirmBtn, cancelBtn, bubbleEl, fromChain, toChain) {
+    if (!txParams.to || !/^0x[0-9a-fA-F]{40}$/.test(txParams.to)) {
+      const errEl = document.createElement('div');
+      errEl.className = 'tx-error';
+      errEl.textContent = 'Invalid transaction address.';
+      bubbleEl.appendChild(errEl);
+      return;
+    }
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Sending...';
+    cancelBtn.style.display = 'none';
+    try {
+      const txHash = await window.ethereum.request({
+        method: 'eth_sendTransaction',
+        params: [txParams]
+      });
+      const txChainHex = fromChain ? '0x' + parseInt(fromChain).toString(16) : chainId;
+      const explorer = EXPLORERS[txChainHex];
+      const hashEl = document.createElement('div');
+      hashEl.className = 'tx-hash';
+      hashEl.innerHTML = explorer
+        ? `✓ Sent: <a href="${explorer}${txHash}" target="_blank">${shortAddr(txHash)}</a>`
+        : `✓ TX Hash: ${txHash}`;
+      bubbleEl.appendChild(hashEl);
+
+      // Pending indicator
+      const pendingEl = document.createElement('div');
+      pendingEl.className = 'tx-pending';
+      pendingEl.innerHTML = '<div class="tx-pending-dot"></div> Waiting for confirmation...';
+      bubbleEl.appendChild(pendingEl);
+
+      confirmBtn.closest('.tx-actions').remove();
+
+      // Log to session memory
+      sessionTxLog.push({
+        time: new Date().toLocaleTimeString(),
+        hash: txHash,
+        fromChain,
+        toChain,
+        from: txParams.from,
+        value: txParams.value
+      });
+      saveTxHistory();
+
+      // Post-tx balance refresh after ~8s (enough time for same-chain tx to confirm)
+      setTimeout(async () => {
+        pendingEl.remove();
+        await fetchWalletContext();
+        loadPortfolio();
+      }, 8000);
+
+      // Start status tracking if cross-chain
+      if (fromChain && toChain && fromChain !== toChain) {
+        trackTxStatus(txHash, fromChain, toChain, bubbleEl);
+      }
+
+    } catch (e) {
+      const errEl = document.createElement('div');
+      errEl.className = 'tx-error';
+      errEl.textContent = e.code === 4001 ? 'Transaction rejected.' : `Error: ${e.message}`;
+      bubbleEl.appendChild(errEl);
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = 'Confirm';
+      cancelBtn.style.display = '';
+    }
+  }
+
+  // ─── TX status tracking ──────────────────────────────────────────
+  async function trackTxStatus(txHash, fromChain, toChain, bubbleEl) {
+    const statusEl = document.createElement('div');
+    statusEl.className = 'tx-hash';
+    statusEl.style.cssText = 'margin-top:8px;display:flex;align-items:center;gap:8px;';
+
+    let cancelled = false;
+    const cancelTrackBtn = document.createElement('button');
+    cancelTrackBtn.className = 'tx-cancel';
+    cancelTrackBtn.textContent = 'Stop tracking';
+    cancelTrackBtn.style.cssText = 'padding:3px 8px;font-size:11px;margin-left:8px;';
+    cancelTrackBtn.onclick = () => { cancelled = true; cancelTrackBtn.remove(); statusEl.textContent = 'Tracking stopped.'; };
+
+    statusEl.textContent = '⏳ Tracking bridge...';
+    statusEl.appendChild(cancelTrackBtn);
+    bubbleEl.appendChild(statusEl);
+
+    const maxAttempts = 40; // ~20 min
+    let attempts = 0;
+
+    while (!cancelled && attempts < maxAttempts) {
+      await new Promise(r => setTimeout(r, 30000)); // poll every 30s
+      if (cancelled) break;
+      attempts++;
+
+      try {
+        const res = await fetch(`https://li.quest/v1/status?txHash=${txHash}&fromChain=${fromChain}&toChain=${toChain}`);
+        const data = await res.json();
+        const status = data.status;
+        const sub = data.substatus;
+
+        if (status === 'DONE') {
+          if (sub === 'COMPLETED') {
+            const destHash = data.receiving?.txHash;
+            const destExplorer = EXPLORERS['0x' + parseInt(toChain).toString(16)];
+            statusEl.innerHTML = destHash && destExplorer
+              ? `✅ Bridge complete: <a href="${destExplorer}${destHash}" target="_blank">${shortAddr(destHash)}</a>`
+              : '✅ Bridge complete.';
+          } else if (sub === 'PARTIAL') {
+            statusEl.textContent = '⚠️ Partial: received bridged token but final swap failed. Check destination chain.';
+          } else if (sub === 'REFUNDED') {
+            statusEl.textContent = '↩️ Refunded: bridge failed, funds returned to source.';
+          }
+          break;
+        } else if (status === 'FAILED') {
+          statusEl.textContent = '❌ Bridge failed. Check source chain tx.';
+          break;
+        } else if (status === 'PENDING') {
+          statusEl.textContent = `⏳ In progress... (${attempts * 30}s elapsed)`;
+          statusEl.appendChild(cancelTrackBtn);
+        }
+      } catch { /* retry next interval */ }
+    }
+
+    if (attempts >= maxAttempts && !cancelled) {
+      statusEl.textContent = '⏱ Tracking timed out. Check manually on explorer.';
+    }
+  }
+
+  // ─── Wei correction ─────────────────────────────────────────────
+  const TOKEN_DECIMALS_MAP = {
+    'eth': 18, 'matic': 18, 'bnb': 18, 'avax': 18, 'ftm': 18,
+    'usdc': 6, 'usdt': 6, 'wbtc': 8, 'dai': 18, 'weth': 18
+  };
+
+  // Token addresses per chain — used to resolve symbols the LLM sends as toToken/fromToken
+  const NATIVE = '0x0000000000000000000000000000000000000000';
+  const TOKEN_ADDRESSES = {
+    1: { // Ethereum
+      'eth': NATIVE, 'weth': '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+      'usdc': '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', 'usdt': '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+      'dai': '0x6B175474E89094C44Da98b954EedeAC495271d0F', 'wbtc': '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599',
+    },
+    10: { // Optimism
+      'eth': NATIVE, 'weth': '0x4200000000000000000000000000000000000006',
+      'usdc': '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', 'usdc.e': '0x7F5c764cBc14f9669B88837ca1490cCa17c31607',
+      'usdt': '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58',
+      'dai': '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1',
+    },
+    137: { // Polygon
+      'matic': NATIVE, 'weth': '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619',
+      'usdc': '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', 'usdc.e': '0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174',
+      'usdt': '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+      'dai': '0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063',
+    },
+    42161: { // Arbitrum
+      'eth': NATIVE, 'weth': '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+      'usdc': '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', 'usdc.e': '0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8',
+      'usdt': '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
+      'dai': '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1',
+    },
+    8453: { // Base
+      'eth': NATIVE, 'weth': '0x4200000000000000000000000000000000000006',
+      'usdc': '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 'dai': '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb',
+    },
+    56: { // BNB
+      'bnb': NATIVE, 'wbnb': '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+      'usdc': '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', 'usdt': '0x55d398326f99059fF775485246999027B3197955',
+      'dai': '0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3',
+    },
+    43114: { // Avalanche
+      'avax': NATIVE, 'usdc': '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E',
+      'usdt': '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', 'dai': '0xd586E7F844cEa2F87f50152665BCbc2C279D8d70',
+    },
+  };
+
+  function resolveTokenAddress(symbolOrAddress, chainId) {
+    const chainTokens = TOKEN_ADDRESSES[parseInt(chainId)] || {};
+    // Try symbol lookup first
+    const bySymbol = chainTokens[symbolOrAddress.toLowerCase()];
+    if (bySymbol) return bySymbol;
+    // Only trust the address if it's the native token (always correct)
+    if (symbolOrAddress === NATIVE) return NATIVE;
+    // For any other address the LLM generates, don't trust it — return as-is only if no symbol match
+    return symbolOrAddress;
+  }
+
+  function extractTokenSymbol(userText, position) {
+    // position: 'from' or 'to'
+    const tokens = ['usdc', 'usdt', 'dai', 'wbtc', 'weth', 'eth', 'matic', 'bnb', 'avax'];
+    if (position === 'from') {
+      // match "swap/bridge X <token>" — first token mentioned
+      const m = userText.match(/(?:swap|bridge|send|move)\s+[\d.]+\s*(eth|usdc|usdt|dai|wbtc|weth|matic|bnb|avax)/i);
+      return m ? m[1].toLowerCase() : null;
+    } else {
+      // match "to <token>" — second token mentioned
+      const m = userText.match(/\bto\s+(usdc|usdt|dai|wbtc|weth|eth|matic|bnb|avax)\b/i);
+      return m ? m[1].toLowerCase() : null;
+    }
+  }
+
+  function correctWeiAmount(llmAmount, userText) {
+    const match = userText.match(/(\d+\.?\d*)\s*(eth|matic|bnb|avax|usdc|usdt|dai|wbtc|weth)/i);
+    if (!match) return llmAmount;
+    const humanAmount = match[1];
+    const symbol = match[2].toLowerCase();
+    const decimals = TOKEN_DECIMALS_MAP[symbol] ?? 18;
+    const [whole, frac = ''] = humanAmount.split('.');
+    const fracPadded = frac.padEnd(decimals, '0').slice(0, decimals);
+    return (BigInt(whole) * (BigInt(10) ** BigInt(decimals)) + BigInt(fracPadded)).toString();
+  }
+
+  // ─── Parse Wizard's intent ───────────────────────────────────────
+  function parseWizardReply(text, userText = '') {
+    // Check for STRATEGY_PLAN first
+    const stratIdx = text.indexOf('STRATEGY_PLAN::');
+    if (stratIdx !== -1) {
+      const after = text.slice(stratIdx + 'STRATEGY_PLAN::'.length).trim();
+      const start = after.indexOf('{');
+      const end = after.lastIndexOf('}');
+      if (start !== -1 && end !== -1) {
+        try {
+          const plan = JSON.parse(after.slice(start, end + 1));
+          if (plan.steps && Array.isArray(plan.steps) && plan.steps.length > 0) {
+            return { text: text.slice(0, stratIdx).trim(), action: { type: 'strategy', ...plan } };
+          }
+        } catch (e) {
+          // JSON parse failed — return text without the broken JSON
+          return { text: text.slice(0, stratIdx).trim() || 'Could not parse strategy plan. Try rephrasing your goal.', action: null };
+        }
+      }
+    }
+
+    for (const marker of ['LIFI_REQUEST::', 'SIGN_REQUEST::']) {
+      const idx = text.indexOf(marker);
+      if (idx === -1) continue;
+      const after = text.slice(idx + marker.length).trim();
+      const cleanText = text.slice(0, idx).trim();
+      const start = after.indexOf('{');
+      const end = after.lastIndexOf('}');
+      if (start === -1 || end === -1) return { text: cleanText, action: null };
+      try {
+        const params = JSON.parse(after.slice(start, end + 1));
+        const type = marker === 'LIFI_REQUEST::' ? 'lifi' : 'sign';
+        if (type === 'lifi') {
+          // Pass fromToken/toToken as-is (symbols) — server resolves via LiFi /v1/token API
+          // Extract human amount from user text so server can compute correct wei via resolved decimals
+          const humanMatch = userText.match(/(\d+\.?\d*)\s*(eth|matic|bnb|avax|usdc|usdt|dai|wbtc|weth)/i);
+          if (humanMatch) params.fromAmountHuman = humanMatch[1];
+        }
+        return { text: cleanText, action: { type, ...params } };
+      } catch {
+        return { text: cleanText, action: null };
+      }
+    }
+    return { text, action: null };
+  }
+
+
+  // ─── LiFi real quote ─────────────────────────────────────────────
+  async function fetchLifiQuote(params, card) {
+    try {
+      const NATIVE = '0x0000000000000000000000000000000000000000';
+
+      // Sanity check: if native token, make sure fromAmount doesn't exceed balance
+      if (params.fromToken === NATIVE || params.fromToken?.toLowerCase() === 'eth') {
+        const fromHex = '0x' + parseInt(params.fromChain).toString(16);
+        const nativeBal = allBalances[fromHex]?.balance ?? null;
+        const requestedEth = parseFloat(params.fromAmount) / 1e18;
+        if (nativeBal !== null && requestedEth > nativeBal) {
+          card.innerHTML = `<div class="tx-label">Amount error</div>
+            <div class="tx-error" style="margin-top:6px">Requested ${requestedEth} ETH but you only have ${nativeBal} ETH on ${allBalances[fromHex]?.name || 'that chain'}. Please confirm the amount.</div>`;
+          return;
+        }
+      }
+
+      // Slippage state — restore last preference
+      let currentSlippage = localStorage.getItem('wizard_slippage') || '0.03';
+      let expiryTimer = null; // lifted to outer scope so slippage rebuilds cancel old timer
+
+      async function buildCard(slippage) {
+        clearInterval(expiryTimer); // always kill previous timer before re-fetching
+        card.innerHTML = `<div class="tx-label">Fetching route...</div>`;
+
+        const qs = new URLSearchParams({
+          fromChain: params.fromChain,
+          toChain: params.toChain,
+          fromToken: params.fromToken,  // symbol — server resolves via /v1/token
+          toToken: params.toToken,      // symbol — server resolves via /v1/token
+          fromAddress: params.fromAddress || walletAddress,
+          toAddress: params.toAddress || walletAddress,
+          slippage
+        });
+        // Pass human amount so server can compute wei with correct decimals
+        if (params.fromAmountHuman) qs.set('fromAmountHuman', params.fromAmountHuman);
+        else qs.set('fromAmount', params.fromAmount);
+
+        const res = await fetch(`/api/lifi-quote?${qs}`);
+        const data = await res.json();
+
+        if (data.error) {
+          const retrySlips = ['0.03','0.05'].filter(s => s !== slippage);
+          card.innerHTML = `<div class="tx-label">Route not found</div>
+            <div class="tx-error" style="margin-top:6px">${data.error}</div>
+            ${data.debug ? `<div class="tx-error" style="margin-top:4px;font-size:10px;opacity:0.6">fromToken: ${data.debug.fromToken} | toToken: ${data.debug.toToken} | chain: ${data.debug.fromChain}→${data.debug.toChain}</div>` : ''}`;
+          // Suggest retry with higher slippage
+          const retryEl = document.createElement('div');
+          retryEl.style.cssText = 'margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;';
+          retrySlips.forEach(s => {
+            const btn = document.createElement('button');
+            btn.className = 'tx-cancel';
+            btn.textContent = `Retry with ${parseFloat(s)*100}% slippage`;
+            btn.onclick = () => { currentSlippage = s; buildCard(s); };
+            retryEl.appendChild(btn);
+          });
+          card.appendChild(retryEl);
+          return;
+        }
+
+        const tx = data.transactionRequest;
+        if (!tx || !tx.to) {
+          card.innerHTML = `<div class="tx-label">Route not found</div>
+            <div class="tx-error" style="margin-top:6px">LiFi returned a quote but no transaction data. Try a different route or amount.</div>`;
+          return;
+        }
+        const est = data.estimate;
+        const fromToken = data.action?.fromToken;
+        const toToken = data.action?.toToken;
+        const fromDecimals = fromToken?.decimals ?? 18;
+        const toDecimals = toToken?.decimals ?? 18;
+        const fromSymbol = fromToken?.symbol || 'tokens';
+        const toSymbol = toToken?.symbol || 'tokens';
+        const fromAmt = (parseFloat(params.fromAmount) / Math.pow(10, fromDecimals)).toFixed(6);
+        const toAmt = est?.toAmount ? (parseFloat(est.toAmount) / Math.pow(10, toDecimals)).toFixed(6) : '?';
+        const feeCosts = est?.feeCosts?.[0]?.amountUSD ? `$${parseFloat(est.feeCosts[0].amountUSD).toFixed(2)}` : '~';
+        const gasCosts = est?.gasCosts?.[0]?.amountUSD ? `$${parseFloat(est.gasCosts[0].amountUSD).toFixed(2)}` : '~';
+        const duration = est?.executionDuration ? `~${Math.ceil(est.executionDuration / 60)} min` : '~';
+        const toolName = data.tool || data.action?.tool || 'LiFi';
+
+        // Price impact
+        const priceImpact = est?.priceImpact ? parseFloat(est.priceImpact) : null;
+        const priceImpactStr = priceImpact !== null ? `${(priceImpact * 100).toFixed(2)}%` : null;
+
+        const fromChainName = CHAIN_NAMES['0x' + parseInt(params.fromChain).toString(16)] || `Chain ${params.fromChain}`;
+        const toChainName = CHAIN_NAMES['0x' + parseInt(params.toChain).toString(16)] || `Chain ${params.toChain}`;
+
+        card.innerHTML = `
+          <div class="tx-label">via ${toolName} · ${fromChainName} → ${toChainName}</div>
+          <div class="tx-row"><span>You send</span><span class="tx-val">${fromAmt} ${fromSymbol}</span></div>
+          <div class="tx-row"><span>You receive</span><span class="tx-val">~${toAmt} ${toSymbol}</span></div>
+          <div class="tx-row"><span>Bridge fees</span><span class="tx-val">${feeCosts}</span></div>
+          <div class="tx-row"><span>Gas estimate</span><span class="tx-val">${gasCosts}</span></div>
+          <div class="tx-row"><span>Time</span><span class="tx-val">${duration}</span></div>
+          <div class="tx-row"><span>Arrives on</span><span class="tx-val" style="color:#22c55e">${toChainName}</span></div>
+          ${priceImpactStr ? `<div class="tx-row"><span>Price impact</span><span class="tx-val" style="color:${Math.abs(priceImpact)*100 > 2 ? '#ef4444' : '#a0a0c0'}">${priceImpactStr}${Math.abs(priceImpact)*100 > 2 ? ' ⚠️' : ''}</span></div>` : ''}
+          <div class="slippage-row">
+            <span class="slippage-label">Slippage:</span>
+            <div class="slippage-options">
+              ${['0.005','0.01','0.03','0.05'].map(s => {
+                const pct = parseFloat(s) * 100;
+                const active = s === slippage ? 'active' : '';
+                return '<button class="slippage-opt ' + active + '" data-slip="' + s + '">' + pct + '%</button>';
+              }).join('')}
+            </div>
+          </div>`;
+
+        // Slippage buttons
+        card.querySelectorAll('.slippage-opt').forEach(btn => {
+          btn.onclick = () => {
+            currentSlippage = btn.dataset.slip;
+            localStorage.setItem('wizard_slippage', currentSlippage);
+            buildCard(currentSlippage);
+          };
+        });
+
+        const fromHex = '0x' + parseInt(params.fromChain).toString(16);
+        const nativeBal = allBalances[fromHex]?.balance ?? null;
+        const nativeSymbol = allBalances[fromHex]?.symbol || 'ETH';
+        const gasAmountWei = est?.gasCosts?.[0]?.amount;
+        if (nativeBal !== null && gasAmountWei) {
+          const gasNeeded = parseFloat(gasAmountWei) / 1e18;
+          if (nativeBal < gasNeeded * 1.5) { // 1.5x buffer for safety
+            const warnEl = document.createElement('div');
+            warnEl.className = 'tx-error';
+            warnEl.style.cssText = 'margin-top:4px;font-size:12px';
+            warnEl.textContent = `⚠️ Low gas: you have ${nativeBal.toFixed(6)} ${nativeSymbol} but this tx needs ~${gasNeeded.toFixed(6)} ${nativeSymbol} in gas.`;
+            card.appendChild(warnEl);
+          }
+        }
+
+        // Quote expiry countdown — LiFi quotes expire ~30s
+        let expirySeconds = 30;
+        const expiryEl = document.createElement('div');
+        expiryEl.className = 'quote-expiry';
+        expiryEl.textContent = `Quote expires in ${expirySeconds}s`;
+        card.appendChild(expiryEl);
+        expiryTimer = setInterval(() => {
+          expirySeconds--;
+          if (expirySeconds <= 0) {
+            clearInterval(expiryTimer);
+            expiryEl.textContent = 'Quote expired — refreshing...';
+            expiryEl.className = 'quote-expiry urgent';
+            buildCard(currentSlippage);
+          } else {
+            expiryEl.className = `quote-expiry${expirySeconds <= 10 ? ' urgent' : ''}`;
+            expiryEl.textContent = `Quote expires in ${expirySeconds}s`;
+          }
+        }, 1000);
+        const resolvedFromToken = data.action?.fromToken?.address || params.fromToken;
+
+        const acts = document.createElement('div');
+        acts.className = 'tx-actions';
+        const confirmBtn = document.createElement('button');
+        confirmBtn.className = 'tx-confirm';
+        confirmBtn.textContent = 'Confirm in wallet';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'tx-cancel';
+        cancelBtn.textContent = 'Cancel';
+
+        const txParams = {
+          from: walletAddress,
+          to: tx.to,
+          value: tx.value || '0x0',
+          data: tx.data || '0x',
+          gasLimit: tx.gasLimit
+        };
+
+        const requiredChainHex = '0x' + parseInt(params.fromChain).toString(16);
+
+        confirmBtn.onclick = async () => {
+          clearInterval(expiryTimer);
+          // Switch chain if needed
+          if (chainId !== requiredChainHex) {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = 'Switching chain...';
+            try {
+              await window.ethereum.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: requiredChainHex }]
+              });
+              await new Promise(r => setTimeout(r, 500));
+            } catch (e) {
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = 'Confirm in wallet';
+              const errEl = document.createElement('div');
+              errEl.className = 'tx-error';
+              errEl.textContent = e.code === 4001 ? 'Chain switch rejected.' : `Could not switch chain: ${e.message}`;
+              card.appendChild(errEl);
+              return;
+            }
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = 'Confirm in wallet';
+          }
+
+          // ERC-20 approval check — use address from LiFi quote, not client-side resolved
+          const NATIVE = '0x0000000000000000000000000000000000000000';
+          const spender = tx.to; // LiFi router is the spender
+          if (resolvedFromToken && resolvedFromToken !== NATIVE && spender) {
+            const approved = await checkAllowance(resolvedFromToken, walletAddress, spender, params.fromAmount, requiredChainHex);
+            if (!approved) {
+              confirmBtn.disabled = true;
+              confirmBtn.textContent = 'Approving...';
+              const ok = await requestApproval(resolvedFromToken, spender, params.fromAmount, card);
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = 'Confirm in wallet';
+              if (!ok) return;
+            }
+          }
+
+          sendTx(txParams, confirmBtn, cancelBtn, card, params.fromChain, params.toChain);
+        };
+        cancelBtn.onclick = () => { clearInterval(expiryTimer); acts.remove(); };
+        acts.appendChild(confirmBtn);
+        acts.appendChild(cancelBtn);
+        card.appendChild(acts);
+      }
+
+      await buildCard(currentSlippage);
+
+    } catch (err) {
+      clearInterval(expiryTimer);
+      card.innerHTML = `<div class="tx-label">Error</div>
+        <div class="tx-error" style="margin-top:6px">${err.message}</div>`;
+    }
+  }
+
+  // ─── Strategy execution loop ─────────────────────────────────────
+  async function executeStrategyLoop(steps, stepEls, statusEls, abortFlag) {
+    const NATIVE = '0x0000000000000000000000000000000000000000';
+    const slippage = localStorage.getItem('wizard_slippage') || '0.03';
+
+    for (let i = 0; i < steps.length; i++) {
+      if (abortFlag.cancelled) return;
+      const step = steps[i];
+      const stepEl = stepEls[i];
+      const statusEl = statusEls[i];
+      const iconEl = stepEl.querySelector('.step-icon');
+
+      iconEl.className = 'step-icon active';
+      iconEl.textContent = '→';
+      statusEl.textContent = 'Fetching quote...';
+      stepEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      // Send symbols directly to server — lifi.mjs resolves via /v1/token API
+      // Fetch quote — pass token symbols directly, server resolves via LiFi /v1/token
+      let data;
+      try {
+        const qs = new URLSearchParams({
+          fromChain: step.fromChain, toChain: step.toChain,
+          fromToken: step.fromToken, toToken: step.toToken,
+          fromAmount: step.fromAmount,
+          fromAddress: step.fromAddress || walletAddress,
+          toAddress: step.toAddress || walletAddress,
+          slippage
+        });
+        const res = await fetch(`/api/lifi-quote?${qs}`);
+        data = await res.json();
+      } catch (e) {
+        iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+        statusEl.textContent = `Quote failed: ${e.message}`;
+        return;
+      }
+
+      if (data.error) {
+        iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+        statusEl.textContent = `No route: ${data.error}`;
+        return;
+      }
+
+      const tx = data.transactionRequest;
+      if (!tx?.to) {
+        iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+        statusEl.textContent = 'No transaction data returned.';
+        return;
+      }
+
+      const est = data.estimate;
+      const toDecimals = data.action?.toToken?.decimals ?? 18;
+      const toAmtNum = est?.toAmount ? parseFloat(est.toAmount) / Math.pow(10, toDecimals) : null;
+      const toAmtStr = toAmtNum !== null ? toAmtNum.toFixed(4) : '?';
+      const toSymLabel = data.action?.toToken?.symbol || toSym;
+      const gasStr = est?.gasCosts?.[0]?.amountUSD ? `$${parseFloat(est.gasCosts[0].amountUSD).toFixed(2)} gas` : '';
+
+      // Rate change guard (mirrors SDK acceptExchangeRateUpdateHook)
+      // If we have a prior expected amount, warn if shift > 2%
+      if (step._expectedToAmount && toAmtNum !== null) {
+        const pct = Math.abs(toAmtNum - step._expectedToAmount) / step._expectedToAmount;
+        if (pct > 0.02) {
+          statusEl.textContent = `⚠️ Rate shifted ${(pct*100).toFixed(1)}%. Re-fetching...`;
+          await new Promise(r => setTimeout(r, 2000));
+          // Re-fetch once more with the latest quote
+          try {
+            const qs2 = new URLSearchParams({
+              fromChain: step.fromChain, toChain: step.toChain,
+              fromSymbol: fromSym, toSymbol: toSym,
+              fromToken: fromSym, toToken: toSym,
+              fromAmount: step.fromAmount,
+              fromAddress: step.fromAddress || walletAddress,
+              toAddress: step.toAddress || walletAddress,
+              slippage
+            });
+            const res2 = await fetch(`/api/lifi-quote?${qs2}`);
+            data = await res2.json();
+            if (data.transactionRequest) tx.data = data.transactionRequest.data;
+          } catch { /* use original */ }
+        }
+      }
+      step._expectedToAmount = toAmtNum;
+
+      statusEl.textContent = `~${toAmtStr} ${toSymLabel} · ${gasStr} — sign in wallet`;
+
+      // Switch chain if needed
+      const requiredChainHex = '0x' + parseInt(step.fromChain).toString(16);
+      if (chainId !== requiredChainHex) {
+        statusEl.textContent = 'Switching chain...';
+        try {
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: requiredChainHex }]
+          });
+          await new Promise(r => setTimeout(r, 600));
+        } catch (e) {
+          iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+          statusEl.textContent = e.code === 4001 ? 'Chain switch rejected.' : `Chain switch failed.`;
+          return;
+        }
+      }
+
+      // ERC-20 approval if needed
+      const resolvedFrom = data.action?.fromToken?.address || step.fromToken;
+      if (resolvedFrom && resolvedFrom !== NATIVE) {
+        const approved = await checkAllowance(resolvedFrom, walletAddress, tx.to, step.fromAmount, requiredChainHex);
+        if (!approved) {
+          statusEl.textContent = 'Approving token...';
+          const ok = await requestApproval(resolvedFrom, tx.to, step.fromAmount, stepEl);
+          if (!ok) {
+            iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+            statusEl.textContent = 'Approval rejected.';
+            return;
+          }
+        }
+      }
+
+      // Send tx
+      statusEl.textContent = 'Waiting for wallet signature...';
+      let txHash;
+      try {
+        txHash = await window.ethereum.request({
+          method: 'eth_sendTransaction',
+          params: [{ from: walletAddress, to: tx.to, value: tx.value || '0x0', data: tx.data || '0x', gasLimit: tx.gasLimit }]
+        });
+      } catch (e) {
+        iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+        statusEl.textContent = e.code === 4001 ? 'Rejected.' : `Error: ${e.message}`;
+        return;
+      }
+
+      // Log tx
+      sessionTxLog.push({ time: new Date().toLocaleTimeString(), hash: txHash, fromChain: step.fromChain, toChain: step.toChain, from: walletAddress, value: tx.value });
+      saveTxHistory();
+
+      const explorer = EXPLORERS['0x' + parseInt(step.fromChain).toString(16)];
+      const shortHash = shortAddr(txHash);
+      const hashLink = explorer ? `<a href="${explorer}${txHash}" target="_blank">${shortHash}</a>` : shortHash;
+
+      // Wait for confirmation
+      const isCrossChain = String(step.fromChain) !== String(step.toChain);
+      if (isCrossChain) {
+        statusEl.innerHTML = `Sent ${hashLink} · tracking bridge...`;
+        // Poll LiFi status
+        let confirmed = false;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await new Promise(r => setTimeout(r, 15000));
+          if (abortFlag.cancelled) return;
+          try {
+            const sr = await fetch(`https://li.quest/v1/status?txHash=${txHash}&fromChain=${step.fromChain}&toChain=${step.toChain}`);
+            const sd = await sr.json();
+            if (sd.status === 'DONE') { confirmed = true; break; }
+            if (sd.status === 'FAILED') {
+              iconEl.className = 'step-icon failed'; iconEl.textContent = '✕';
+              statusEl.innerHTML = `Bridge failed. ${hashLink}`;
+              return;
+            }
+            statusEl.innerHTML = `Bridging... ${Math.round((attempt+1)*15)}s · ${hashLink}`;
+          } catch { /* retry */ }
+        }
+        if (!confirmed) {
+          statusEl.innerHTML = `⏱ Timed out. Check ${hashLink}`;
+        }
+      } else {
+        statusEl.innerHTML = `Sent · ${hashLink} · waiting...`;
+        await new Promise(r => setTimeout(r, 8000));
+      }
+
+      iconEl.className = 'step-icon done'; iconEl.textContent = '✓';
+      statusEl.innerHTML = `Done · ${hashLink}`;
+
+      // Refresh balances between steps
+      await fetchWalletContext();
+    }
+
+    // All steps done
+    await fetchWalletContext();
+    loadPortfolio();
+    appendWizardMsg(`Strategy complete. All ${steps.length} step${steps.length > 1 ? 's' : ''} executed.`);
+  }
+
+  function renderStrategyCard(goal, steps, bubble) {
+    const card = document.createElement('div');
+    card.className = 'strategy-card';
+    card.innerHTML = `<div class="strategy-goal">⚡ Strategy: ${goal}</div>`;
+
+    const stepEls = [];
+    const statusEls = [];
+
+    steps.forEach((step, i) => {
+      const stepEl = document.createElement('div');
+      stepEl.className = 'strategy-step';
+      const icon = document.createElement('div');
+      icon.className = 'step-icon';
+      icon.textContent = i + 1;
+      const info = document.createElement('div');
+      info.style.flex = '1';
+      const label = document.createElement('div');
+      label.className = 'step-label';
+      label.textContent = step.label || `Step ${i + 1}`;
+      const status = document.createElement('div');
+      status.className = 'step-status';
+      status.textContent = 'Waiting...';
+      info.appendChild(label);
+      info.appendChild(status);
+      stepEl.appendChild(icon);
+      stepEl.appendChild(info);
+      card.appendChild(stepEl);
+      stepEls.push(stepEl);
+      statusEls.push(status);
+    });
+
+    const acts = document.createElement('div');
+    acts.className = 'strategy-actions';
+    const runBtn = document.createElement('button');
+    runBtn.className = 'tx-confirm';
+    runBtn.textContent = `Run ${steps.length} steps`;
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'tx-cancel';
+    cancelBtn.textContent = 'Cancel';
+    const abortFlag = { cancelled: false };
+
+    runBtn.onclick = () => {
+      acts.remove();
+      executeStrategyLoop(steps, stepEls, statusEls, abortFlag);
+    };
+    cancelBtn.onclick = () => { abortFlag.cancelled = true; acts.remove(); };
+    acts.appendChild(runBtn);
+    acts.appendChild(cancelBtn);
+    card.appendChild(acts);
+    bubble.appendChild(card);
+  }
+
+  // ─── Chat history (localStorage) ────────────────────────────────
+  const STORAGE_KEY = 'wizard_chats';
+  const TX_LOG_KEY = 'wizard_txlog';
+  let currentChatId = null;
+  let history = [];
+  let sessionTxLog = [];
+
+  function saveTxHistory() {
+    try { localStorage.setItem(TX_LOG_KEY, JSON.stringify(sessionTxLog.slice(-50))); } catch {}
+  }
+  function loadTxHistory() {
+    try { return JSON.parse(localStorage.getItem(TX_LOG_KEY)) || []; } catch { return []; }
+  }
+
+  function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
+
+  function loadChats() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; }
+  }
+
+  function saveChats(chats) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+  }
+
+  function renderSidebar() {
+    const chats = loadChats();
+    const list = document.getElementById('chat-list');
+    const ids = Object.keys(chats).sort((a, b) => chats[b].updatedAt - chats[a].updatedAt);
+    list.innerHTML = ids.map(id => `
+      <div class="chat-item ${id === currentChatId ? 'active' : ''}" onclick="loadChat('${id}')">
+        <span class="chat-item-title">${chats[id].title || 'New chat'}</span>
+        <span class="chat-item-del" onclick="deleteChat(event,'${id}')">✕</span>
+      </div>
+    `).join('') || '<div style="padding:10px 14px;font-size:12px;color:#44445a">No history yet</div>';
+  }
+
+  function saveCurrentChat(title) {
+    if (!currentChatId) return;
+    const chats = loadChats();
+    chats[currentChatId] = {
+      title: title || chats[currentChatId]?.title || 'New chat',
+      history: history.map(m => ({ role: m.role, content: m.content })),
+      updatedAt: Date.now()
+    };
+    saveChats(chats);
+    renderSidebar();
+  }
+
+  function loadChat(id) {
+    const chats = loadChats();
+    if (!chats[id]) return;
+    currentChatId = id;
+    history = chats[id].history || [];
+    // Re-render messages from history (text only — no tx cards)
+    const messagesEl = document.getElementById('messages');
+    messagesEl.innerHTML = '';
+    history.forEach(m => {
+      if (m.role === 'user') {
+        // strip wallet context prefix
+        const text = m.content.replace(/^\[.*?\]\s*/, '');
+        appendUserMsg(text);
+      } else {
+        const { text, action } = parseWizardReply(m.content);
+        // Only show text, skip re-rendering action cards from history
+        if (text) appendWizardMsg(text);
+      }
+    });
+    renderSidebar();
+  }
+
+  function deleteChat(e, id) {
+    e.stopPropagation();
+    const chats = loadChats();
+    delete chats[id];
+    saveChats(chats);
+    if (currentChatId === id) newChat();
+    else renderSidebar();
+  }
+
+  function newChat() {
+    currentChatId = genId();
+    history = [];
+    sessionTxLog = [];
+    const el = document.getElementById('messages');
+    el.innerHTML = `
+      <div class="intro" id="intro">
+        <div class="big-avatar">🧙</div>
+        <h2>Hi Jumper</h2>
+        <p>Where do you want to move capital to today?</p>
+        <div class="suggestions">
+          <span class="suggestion" onclick="sendSuggestion(this)">Bridge ETH to Arbitrum</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Swap USDC to ETH on Base</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Bridge USDC from Optimism to Arbitrum</span>
+          <span class="suggestion" onclick="sendSuggestion(this)">Move all my ETH to Base</span>
+        </div>
+      </div>`;
+    el.scrollTop = 0;
+    renderSidebar();
+  }
+
+  // Init: load most recent chat or start new
+  // Runs after DOM is fully parsed (script is at bottom of body)
+  newChat();
+  renderSidebar();
+  sessionTxLog = loadTxHistory(); // restore persisted tx history
+
+  // Auto-reconnect wallet if previously connected
+  (async function tryReconnect() {
+    if (!window.ethereum) return;
+    try {
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      if (accounts && accounts[0]) {
+        walletAddress = accounts[0];
+        chainId = await window.ethereum.request({ method: 'eth_chainId' });
+        updateWalletBtn();
+        await fetchWalletContext();
+        loadPortfolio();
+        // Restore verified state if previously signed
+        const stored = localStorage.getItem('wizard_verified');
+        if (stored === walletAddress.toLowerCase()) {
+          walletVerified = true;
+          updateWalletBtn();
+        }
+        registerWalletListeners();
+        resolveENS(walletAddress).then(name => { ensName = name; updateWalletBtn(); });
+      }
+    } catch { /* silent */ }
+  })();
+
+  // ─── Chat UI ─────────────────────────────────────────────────────
+  const inputEl = document.getElementById('user-input');
+  const sendBtn = document.getElementById('send-btn');
+  // Use a function so we always get the current element after DOM changes
+  function getMessagesEl() { return document.getElementById('messages'); }
+
+  const SYSTEM_PROMPT = `You are Jumper, an autonomous cross-chain DeFi agent powered by LiFi protocol.
+
+You execute bridges and swaps for users. You have access to their full wallet balances across all chains.
+
+Personality: Direct, concise, no fluff.
+
+WALLET CONTEXT (sent with every message):
+- Use fromChain based on where tokens actually are, not current wallet chain
+- Check balance before acting. If insufficient, say so clearly and stop.
+- Never mention wei, fromAmount numbers, or contract addresses in chat. Speak in human amounts only.
+
+──────────────────────────────────────
+SINGLE ACTION — one bridge or swap:
+Emit immediately when user asks. No confirmation needed.
+
+LIFI_REQUEST::{"fromChain":<chainId>,"toChain":<chainId>,"fromToken":"<SYMBOL>","toToken":"<SYMBOL>","fromAmount":"<wei as integer string>","fromAddress":"<wallet>","toAddress":"<wallet>"}
+
+──────────────────────────────────────
+STRATEGY MODE — multi-step goal:
+Use when user wants to consolidate, rebalance, or move assets across multiple chains.
+Emit a plan with ALL steps. Each step runs automatically after the previous one completes.
+
+STRATEGY_PLAN::{"goal":"<goal in plain english>","steps":[{"fromChain":<id>,"toChain":<id>,"fromToken":"<SYMBOL>","toToken":"<SYMBOL>","fromAmount":"<wei>","fromAddress":"<wallet>","toAddress":"<wallet>","label":"<human label>"},{"fromChain":<id>,"toChain":<id>,"fromToken":"<SYMBOL>","toToken":"<SYMBOL>","fromAmount":"<wei>","fromAddress":"<wallet>","toAddress":"<wallet>","label":"<human label>"}]}
+
+Example — user says "move all my USDC to Arbitrum" and has USDC on Optimism and Base:
+STRATEGY_PLAN::{"goal":"Consolidate all USDC to Arbitrum","steps":[{"fromChain":10,"toChain":42161,"fromToken":"USDC","toToken":"USDC","fromAmount":"5000000","fromAddress":"0xUSER","toAddress":"0xUSER","label":"Bridge 5 USDC from Optimism to Arbitrum"},{"fromChain":8453,"toChain":42161,"fromToken":"USDC","toToken":"USDC","fromAmount":"3000000","fromAddress":"0xUSER","toAddress":"0xUSER","label":"Bridge 3 USDC from Base to Arbitrum"}]}
+
+──────────────────────────────────────
+AMOUNT CONVERSION (critical):
+fromAmount = human_amount × 10^decimals, integer string, no decimals.
+ETH/MATIC/BNB/AVAX decimals: 18. USDC/USDT decimals: 6. DAI: 18. WBTC: 8.
+Examples: 1 ETH = "1000000000000000000" | 5 USDC = "5000000" | 0.1 ETH = "100000000000000000"
+NEVER send full balance unless user says "all" or "max".
+
+Chain IDs: Ethereum=1, Optimism=10, Polygon=137, Arbitrum=42161, Base=8453, BNB=56, Avalanche=43114
+Token symbols: ETH, USDC, USDT, DAI, WBTC, MATIC, BNB, AVAX, WETH
+toAddress = user wallet unless told otherwise.
+Only one action marker per reply (either LIFI_REQUEST or STRATEGY_PLAN, never both).`;
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
+  });
+
+  function sendSuggestion(el) {
+    inputEl.value = el.textContent;
+    sendMessage();
+  }
+
+  function appendWizardMsg(text) {
+    document.getElementById('intro')?.remove();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg wizard';
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '🧙';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    wrapper.appendChild(avatar);
+    wrapper.appendChild(bubble);
+    getMessagesEl().appendChild(wrapper);
+    getMessagesEl().scrollTop = getMessagesEl().scrollHeight;
+    return bubble;
+  }
+
+  function appendUserMsg(text) {
+    document.getElementById('intro')?.remove();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg user';
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '👤';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    wrapper.appendChild(avatar);
+    wrapper.appendChild(bubble);
+    getMessagesEl().appendChild(wrapper);
+    getMessagesEl().scrollTop = getMessagesEl().scrollHeight;
+  }
+
+  function renderWizardReply(text, action) {
+    document.getElementById('intro')?.remove();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg wizard';
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '🧙';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    if (text) {
+      const p = document.createElement('p');
+      p.textContent = text;
+      bubble.appendChild(p);
+    }
+
+    if (action?.type === 'sign') {
+      const card = document.createElement('div');
+      card.className = 'sign-card';
+      card.innerHTML = `<div class="tx-label">Sign message</div>
+        <div class="sign-msg-preview">${action.message}</div>`;
+      const acts = document.createElement('div');
+      acts.className = 'tx-actions';
+      const confirmBtn = document.createElement('button');
+      confirmBtn.className = 'tx-confirm';
+      confirmBtn.textContent = 'Sign with wallet';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.className = 'tx-cancel';
+      cancelBtn.textContent = 'Cancel';
+      confirmBtn.onclick = () => signMessage(action.message, card);
+      cancelBtn.onclick = () => acts.remove();
+      acts.appendChild(confirmBtn);
+      acts.appendChild(cancelBtn);
+      card.appendChild(acts);
+      bubble.appendChild(card);
+
+    } else if (action?.type === 'lifi') {
+      const card = document.createElement('div');
+      card.className = 'tx-card';
+      card.innerHTML = `<div class="tx-label">Fetching best route...</div>
+        <div style="color:#6b6b85;font-size:13px;padding:8px 0">Querying LiFi for real quote...</div>`;
+      bubble.appendChild(card);
+      fetchLifiQuote(action, card);
+
+    } else if (action?.type === 'strategy') {
+      renderStrategyCard(action.goal, action.steps, bubble);
+    }
+
+    wrapper.appendChild(avatar);
+    wrapper.appendChild(bubble);
+    getMessagesEl().appendChild(wrapper);
+    getMessagesEl().scrollTop = getMessagesEl().scrollHeight;
+  }
+
+  function showTyping() {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg wizard typing';
+    wrapper.id = 'typing-indicator';
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '🧙';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.innerHTML = '<div class="dot"></div><div class="dot"></div><div class="dot"></div>';
+    wrapper.appendChild(avatar);
+    wrapper.appendChild(bubble);
+    getMessagesEl().appendChild(wrapper);
+    getMessagesEl().scrollTop = getMessagesEl().scrollHeight;
+  }
+
+  function removeTyping() {
+    document.getElementById('typing-indicator')?.remove();
+  }
+
+  async function sendMessage() {
+    const text = inputEl.value.trim();
+    if (!text) return;
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    sendBtn.disabled = true;
+
+    appendUserMsg(text);
+
+    const chain = chainId ? (CHAIN_NAMES[chainId] || `Chain ${parseInt(chainId, 16)}`) : 'unknown';
+
+    // Always include native balances from ALL chains
+    const allChainBalances = Object.entries(allBalances)
+      .filter(([, b]) => b.balance !== null && b.balance > 0)
+      .map(([hex, b]) => `${b.name} (chainId:${parseInt(hex, 16)}): ${b.balance} ${b.symbol}`)
+      .join(', ') || 'no native balances found';
+
+    // Include ERC-20s from all chains in portfolio cache
+    const erc20Lines = Object.entries(portfolioCache)
+      .flatMap(([hex, tokens]) => tokens
+        .filter(t => t.address !== '0x0000000000000000000000000000000000000000')
+        .map(t => `${t.chainName}: ${t.balance.toFixed(4)} ${t.symbol} ($${t.usdValue.toFixed(2)})`)
+      ).join(', ');
+
+    const portfolioTotal = Object.values(portfolioCache)
+      .flat().reduce((sum, t) => sum + (t.usdValue || 0), 0);
+    const portfolioTotalStr = portfolioTotal > 0 ? ` | Portfolio total: $${portfolioTotal.toFixed(2)}` : '';
+
+    const balanceSummary = allChainBalances + (erc20Lines ? ' | ERC-20s: ' + erc20Lines : '');
+
+    const txLogSummary = sessionTxLog.length > 0
+      ? ' | Recent txs this session: ' + sessionTxLog.map(t =>
+          `[${t.time}] bridged from chain ${t.fromChain} to chain ${t.toChain} (hash: ${t.hash.slice(0,10)}...)`
+        ).join(', ')
+      : '';
+
+    const walletContext = walletAddress
+      ? `User wallet: ${walletAddress} | Current chain: ${chain} (chainId: ${parseInt(chainId, 16)}) | Token balances: ${balanceSummary}${portfolioTotalStr}${txLogSummary}. Before proposing any transaction, check if the user has enough balance to cover the transfer amount plus gas. If balance is insufficient, say so clearly and do not propose a tx.`
+      : 'No wallet connected. Ask the user to connect their wallet before proceeding.';
+
+    history.push({ role: 'user', content: `[${walletContext}] ${text}` });
+
+    // Auto-title first message
+    if (history.length === 1) {
+      saveCurrentChat(text.slice(0, 40));
+    }
+
+    showTyping();
+
+    try {
+      let raw;
+
+      // Try Netlify function first
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'llama-3.3-70b-versatile',
+            max_tokens: 2000,
+            system: SYSTEM_PROMPT,
+            messages: history
+          })
+        });
+        if (!res.ok) throw new Error('Function error');
+        const data = await res.json();
+        raw = data.content?.[0]?.text || (data.error ? `Error: ${data.error}` : JSON.stringify(data));
+      } catch {
+        // Fallback: call Groq directly (requires GROQ_API_KEY in the page — set via netlify env)
+        // This path is hit when the function isn't deployed yet
+        removeTyping();
+        appendWizardMsg('Chat function not reachable. Make sure the site is deployed via Netlify CLI with the functions folder.');
+        sendBtn.disabled = false;
+        inputEl.focus();
+        return;
+      }
+
+      removeTyping();
+      const { text: replyText, action } = parseWizardReply(raw, text);
+      renderWizardReply(replyText, action);
+      history.push({ role: 'assistant', content: raw });
+      saveCurrentChat();
+    } catch (err) {
+      removeTyping();
+      appendWizardMsg('Network error. Check your connection and try again.');
+    }
+
+    sendBtn.disabled = false;
+    inputEl.focus();
+  }
+</script>
+</body>
+</html>
